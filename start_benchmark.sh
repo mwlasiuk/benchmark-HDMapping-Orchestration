@@ -3,9 +3,10 @@
 set -e
 
 usage() {
-    echo "Usage: $0 [--bucket-size METERS] [--voxel-size METERS] [--threshold METERS] [--jobs N] [--no-force] [--loop-closure-only | algo ...]"
+    echo "Usage: $0 [--bucket-size METERS] [--voxel-size METERS] [--threshold METERS] [--jobs N] [--opencl DEVICE] [--no-force] [--loop-closure-only | algo ...]"
     echo
-    echo "Runs the whole benchmark pipeline (steps 1-8) on one Oxford Spires sequence."
+    echo "Runs the whole benchmark pipeline (steps 1-8 and 10) on one Oxford Spires sequence,"
+    echo "or steps 1-6 and 10 on a KITTI sequence with DATASET=kitti (KITTI_SEQUENCE, default 07)."
     echo "Step 1 downloads it (if needed) and converts it to the canonical bag; see README, 'Oxford Spires'."
     echo "Environment: OXFORD_SPIRES_SEQUENCE (default 2024-03-12-keble-college-02),"
     echo "  OXFORD_SPIRES_DOWNLOAD_DIR (default <data dir>/download), STEP8_TIMEOUT (default 900 s),"
@@ -21,7 +22,9 @@ usage() {
     echo "These settings are independent and validated before any stage runs."
     echo "Use --jobs N for simultaneous Step 8 evaluations (default: 1; positive integer)."
     echo "Step 8 shows per-worker progress and merges reports after all workers finish."
-    echo "Steps 7 and 8 permanently replace selected results by default."
+    echo "Use --opencl auto|nvidia|intel|amd|cpu for Step 10's rendering device (default: auto)."
+    echo "Step 10 ends with an interactive plot window if DISPLAY is set; close it to finish."
+    echo "Steps 7, 8 and 10 permanently replace selected results by default."
     echo "Use --no-force to preserve their existing results."
     echo "No algorithm ids = all algorithms. An unknown id aborts with the known list."
 }
@@ -32,6 +35,7 @@ BUCKET_SIZE=0.05
 VOXEL_SIZE=0.05
 THRESHOLD=0.05
 JOBS=1
+OPENCL=auto
 OVERWRITE_ARGS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -57,6 +61,14 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             JOBS="$2"
+            shift 2
+            ;;
+        --opencl)
+            if [[ $# -lt 2 || ! "$2" =~ ^(auto|nvidia|intel|amd|cpu)$ ]]; then
+                echo "ERROR: --opencl requires auto, nvidia, intel, amd or cpu" >&2
+                exit 1
+            fi
+            OPENCL="$2"
             shift 2
             ;;
         --no-force)
@@ -133,7 +145,7 @@ for option, value, validator in (
         sys.exit(f"ERROR: invalid {option}: {error}")
 PY
 
-# Optional algorithm subset, exported so steps 2, 3, 4, 7 and 8 pick it up.
+# Optional algorithm subset, exported so steps 2, 3, 4, 7, 8 and 10 pick it up.
 if [[ ${#ALGORITHMS[@]} -gt 0 ]]; then
     export ONLY_ALGOS="${ALGORITHMS[*]}"
     echo "=== Restricting the benchmark to: $ONLY_ALGOS ==="
@@ -234,5 +246,14 @@ else
         --timeout "$STEP8_TIMEOUT" \
         "${OVERWRITE_ARGS[@]}"
 fi
+
+sleep 5
+
+# Skips itself when no selected algorithm supports loop closure.
+echo "=== Step 10: loop_closure_inspection_step_10 ==="
+bash "$REPO_DIR/loop_closure_inspection_step_10/run_loop_closure_inspection_step_10.sh" \
+    --data-dir "$DATA_DIR" \
+    --opencl "$OPENCL" \
+    "${OVERWRITE_ARGS[@]}"
 
 echo "=== DONE ==="

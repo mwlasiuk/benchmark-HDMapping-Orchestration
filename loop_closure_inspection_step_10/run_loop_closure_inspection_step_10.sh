@@ -160,8 +160,8 @@ done
 if [[ "$FORCE" == false ]]; then
     for name in "${RESULTS[@]}"; do
         if [[ -e "$OUTPUT_DIR/$name" ]]; then
-            echo "ERROR: refusing to overwrite (--no-force): $OUTPUT_DIR/$name" >&2
-            exit 1
+            echo "Step 10 results exist in $OUTPUT_DIR. Keeping them (--no-force)."
+            exit 0
         fi
     done
 fi

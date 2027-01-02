@@ -3,9 +3,9 @@
 Benchmark of LiDAR odometry algorithms on two datasets:
 
 - [Oxford Spires](https://huggingface.co/datasets/ori-drs/oxford_spires_dataset) (handheld, Hesai QT64 lidar,
-  Alphasense IMU), the default; steps 1-8.
+  Alphasense IMU), the default; steps 1-8 and 10.
 - [KITTI odometry](https://www.cvlibs.net/datasets/kitti/eval_odometry.php) (car, Velodyne HDL-64E, OXTS IMU),
-  with `DATASET=kitti`; steps 1-6, see [KITTI details](#kitti-details). The tutorial below uses KITTI.
+  with `DATASET=kitti`; steps 1-6 and 10, see [KITTI details](#kitti-details). The tutorial below uses KITTI.
 
 The algorithms read a **canonical bag** instead of the Livox bags of the other
 branches; each needs a `hdmapping-benchmark-canonical` branch in its own
@@ -103,7 +103,25 @@ python3 overlap_step6/overlap.py
 `overlap_results.md` and the plots `trajectories_xy_*.png`. On 2026-12-02 the APE RMSE was 0.619 m for
 fast-lio and 0.654 m for dlio; expect similar values.
 
-**KITTI stops here.** Steps 7-8 need a TLS map, which KITTI does not have.
+Steps 7-8 need a TLS map, which KITTI does not have, so KITTI continues with Step 10.
+
+## Step 10. Loop closure inspection
+
+Finds the loops in the ground-truth trajectory and compares how each loop-closing algorithm recreates the point
+cloud of every loop. Only algorithms with `loop_closure_supported` = `yes` in `algorithms.conf` take part;
+fast-lio and dlio are not among them, so with this tutorial's selection the step prints
+`No selected algorithm supports loop closure. Skipping Step 10.` With e.g. lio-sam or glim also run in Steps 2-4:
+
+```shell
+cd ~/hdmapping-benchmark/benchmark-HDMapping-Orchestration
+./loop_closure_inspection_step_10/run_loop_closure_inspection_step_10.sh
+```
+
+A 3D plot of the loops opens at the end; close it to finish (`unset DISPLAY` first to run without it). See
+[Step 10 details](#step-10-details).
+
+**Check:** `~/hdmapping-benchmark/data/step10_loop_closure/` has `ground_truth_loops.png` and
+`loop_comparison.md`. **Step 10 replaces existing results**; add `--no-force` to keep them.
 
 ## Everything at once
 
@@ -118,7 +136,8 @@ DATASET=kitti KITTI_SEQUENCE=07 ./start_benchmark.sh 2>&1 | tee ~/hdmapping-benc
 ```
 
 Add algorithm IDs at the end of the `./start_benchmark.sh` line for a subset. Step 1 is skipped when its
-outputs exist. For another sequence, see [Running another sequence](#running-another-sequence) first.
+outputs exist. Use `--loop-closure-only` instead of IDs to run only the loop-closing algorithms. The run ends with
+Step 10's plot window; close it to finish. For another sequence, see [Running another sequence](#running-another-sequence) first.
 
 **Do not use `clean.sh` on this branch**: it is written for the Bunker layout
 and stops because `data/reg-1.bag` is missing.
@@ -145,11 +164,12 @@ Same blocks, with these changes (use a fresh data folder, see
   **Check:** `step7_registration/registration_summary.csv` shows `registered` and
   `step8_evaluation/evaluation_summary.md` shows `evaluated` with the metrics. **Steps 7 and 8 replace existing
   results**; add `--no-force` to keep them.
+- Step 10: the same command as for KITTI.
 - Everything at once: `./start_benchmark.sh` without `DATASET`.
 
 # KITTI details
 
-Steps 1-6 only (KITTI has no TLS map, so no steps 7-8). Step 1 (`prepare_data_step1/kitti/prepare.sh
+Steps 1-6 and 10 (KITTI has no TLS map, so no steps 7-8). Step 1 (`prepare_data_step1/kitti/prepare.sh
 [sequence]`) downloads the ready-made ROS1 bag and ground truth of
 [kitti_to_ros](https://huggingface.co/datasets/kubchud/kitti_to_ros) and the KITTI calibration by itself, writes
 `<data>/canonical_sensor` = `hdl64`, and fits the ground truth's time offset to the IMU.
@@ -165,9 +185,9 @@ In `tmux`, detach with `Ctrl-b d` and come back with `tmux attach -t kitti`.
    rms 0.0015 rad/s ...)` (07; 05 gives `+0.376 s`, rms 0.0044). It stops with an error if the fit is bad.
 2. `Validation summary: passed=15 failed=0`.
 3. Step 3 prints `=== Canonical bag sensor: hdl64 ===`.
-4. At the end: `=== Steps 7-8 skipped: KITTI has no TLS map ===` and `=== DONE ===`. The results are in
-   `~/hdmapping-benchmark/data/tum/` (`ape_table_github.md`, `rpe_table_github.md`, `overlap_results.md`,
-   plots). `=== DONE ===` is also printed after each algorithm in Step 3; only the last one counts.
+4. At the end: `=== Steps 7-8 skipped: KITTI has no TLS map ===`, `=== Step 10: ... ===` and, after closing the
+   plot window, `=== DONE ===`. The results are in `~/hdmapping-benchmark/data/tum/` (`ape_table_github.md`,
+   `rpe_table_github.md`, `overlap_results.md`, plots) and `~/hdmapping-benchmark/data/step10_loop_closure/`. `=== DONE ===` is also printed after each algorithm in Step 3; only the last one counts.
 
 Notes:
 
@@ -177,6 +197,28 @@ Notes:
   instead and marked `*` in the table.
 - Compare APE only between algorithms that cover the whole drive: some stop early (see the run notes of the
   published results). Count the poses with `wc -l data/tum/output_hdmapping-*_trajectory_tum.txt`.
+
+# Step 10 details
+
+A loop is a pair of ground-truth poses close to each other, at least 30 s apart, between which the vehicle left
+the surroundings. A stretch driven twice counts as one loop. For each loop, the ground-truth points recorded around
+both poses are placed once at the ground-truth poses and once at the algorithm's poses, moved so that the first
+pose coincides. Both clouds hold the same points, so the differences come only from the algorithm's error between
+the two passes.
+
+Results in `~/hdmapping-benchmark/data/step10_loop_closure/`:
+
+| Output | Content |
+|---|---|
+| `ground_truth_loops.csv`, `.png` | the loops found, and their 3D plot |
+| `loop_comparison.csv`, `.md` | metrics per loop and algorithm |
+| `loop_clouds/` | the cloud of each loop, per algorithm and for the ground truth (PLY) |
+| `loop_views/` | the same clouds rendered from 14 views; first pass blue, second pass red |
+
+`no_pose` in the table means that the algorithm's trajectory does not cover the loop. The search and comparison
+settings depend on the sensor (wider for `hdl64`, KITTI); `--help` lists them. The ground truth is used as it is,
+and its own error at the loops of KITTI 05 is about 0.1-0.3 m, so smaller differences between algorithms say
+nothing there.
 
 # Running another sequence
 
@@ -213,7 +255,7 @@ between runs on the same commits, and a lot for algorithms that are close to div
 
 | Option | Where | Default |
 |---|---|---|
-| `algo ...` / `ONLY_ALGOS` | `start_benchmark.sh` / Steps 2, 3, 4, 7, 8 | all |
+| `algo ...` / `ONLY_ALGOS` | `start_benchmark.sh` / Steps 2, 3, 4, 7, 8, 10 | all |
 | `--loop-closure-only` | `start_benchmark.sh`: only algorithms with `loop_closure_supported` = `yes` in `algorithms.conf`; not together with `algo ...` | off |
 | `DATASET` (`oxford` \| `kitti`) | `start_benchmark.sh`, `validate.sh` | `oxford` |
 | `KITTI_SEQUENCE` | `start_benchmark.sh`, `validate.sh` with `DATASET=kitti` | `07` |
@@ -226,11 +268,14 @@ between runs on the same commits, and a lot for algorithms that are close to div
 | `--threshold M` | Step 8 precision/recall | `0.05` |
 | `--jobs N` | Step 8 parallel evaluations | `1` |
 | `--timeout S` / `STEP8_TIMEOUT` | Step 8 per map | `0` (`900` in `start_benchmark.sh`) |
-| `--no-force` | Steps 7, 8: keep existing results | off |
+| `--no-force` | Steps 7, 8, 10: keep existing results | off |
 | `--merge-only` | Step 8: rebuild summaries only | off |
+| `--opencl` (`auto` \| `nvidia` \| `intel` \| `amd` \| `cpu`) | Step 10 rendering device | `auto` |
+| `--no-views` | Step 10: skip rendering | off |
 
-`--bucket-size`, `--voxel-size`, `--threshold`, `--jobs` and `--no-force` also work
-with `start_benchmark.sh`. `start_benchmark.sh` and the Step 2, 3, 4, 7 and 8
+`--bucket-size`, `--voxel-size`, `--threshold`, `--jobs`, `--opencl` and `--no-force` also work
+with `start_benchmark.sh`, where `--voxel-size` and `--threshold` apply to Step 8 only; Step 10 has its own
+options of the same names. `start_benchmark.sh` and the Step 2, 3, 4, 7, 8 and 10
 scripts print their options with `--help`.
 
 # Oxford Spires details
